@@ -1,0 +1,12 @@
+[package]
+name = "gress-wasm"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+herbalism-core = { path = "../herbalism-core" }
+evolution-core = { path = "../evolution-core" }

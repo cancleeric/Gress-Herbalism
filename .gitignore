@@ -74,3 +74,6 @@ tests/e2e/videos/
 .eye-cache/
 frontend/.runtime-three/
 reports/herbalism-*/
+
+# Rust workspace (rust/)
+rust/target/

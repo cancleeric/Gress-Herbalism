@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>本草＋演化論 Rust 四層化</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100dvh; overflow: hidden; font-family: system-ui, "Noto Sans TC", sans-serif; background: #14201a; color: #eef4ee; }
+  #app { height: 100dvh; display: flex; flex-direction: column; max-width: 1100px; margin: 0 auto; padding: 8px; gap: 8px; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  .tabs button, button { background: #24402f; color: #eef4ee; border: 1px solid #4a7a5c; border-radius: 8px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
+  .tabs button.on { background: #3f7d55; font-weight: 700; }
+  button:disabled { opacity: .45; cursor: default; }
+  select { background: #1d3325; color: #eef4ee; border: 1px solid #4a7a5c; border-radius: 6px; padding: 6px; font-size: 14px; }
+  #status { font-size: 15px; font-weight: 600; }
+  #players { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .player { background: #1d3325; border: 1px solid #35543f; border-radius: 10px; padding: 8px; min-height: 74px; }
+  .player.turn { border-color: #ffd76a; box-shadow: 0 0 0 1px #ffd76a; }
+  .player .name { font-weight: 700; }
+  .chip { display: inline-block; border-radius: 12px; padding: 2px 9px; margin: 2px 2px 0 0; font-size: 13px; color: #111; font-weight: 700; }
+  .c0 { background: #e05252; color: #fff; } .c1 { background: #f2c94c; } .c2 { background: #57b368; color: #fff; } .c3 { background: #4a90d9; color: #fff; }
+  .species { background: #16281c; border-radius: 8px; padding: 5px 7px; margin-top: 5px; font-size: 13px; }
+  .trait { display: inline-block; background: #315c40; border-radius: 10px; padding: 1px 8px; margin: 1px; font-size: 12px; }
+  #controls { background: #1d3325; border-radius: 10px; padding: 10px; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  #hand { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .card { background: #f4ecd8; color: #222; border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+  .card button { background: #3f7d55; padding: 3px 8px; font-size: 12px; }
+  #log { flex: 1; overflow-y: auto; background: #101a13; border-radius: 10px; padding: 8px 12px; font-size: 13px; line-height: 1.55; min-height: 60px; }
+  #meta { font-size: 12px; color: #b9cdbd; display: flex; gap: 14px; flex-wrap: wrap; }
+  @media (max-width: 640px) { h1 { font-size: 15px; } #players { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🌿 本草＋演化論 <small>Rust 四層化 v0.1.1</small></h1>
+    <nav class="tabs">
+      <button id="tab-hb" class="on">本草 Herbalism</button>
+      <button id="tab-ev">演化論 Evolution</button>
+    </nav>
+    <button id="new-game">新局</button>
+  </header>
+  <div id="status">載入 WASM…</div>
+  <section id="players"></section>
+  <section id="controls"></section>
+  <section id="log"></section>
+  <footer id="meta"><span id="upload-status"></span><span id="leaderboard"></span></footer>
+</div>
+<script>
+const COLORS = ["紅","黃","綠","藍"];
+const TRAITS = ["肉食","腐食","銳目","偽裝","穴居","毒液","水生","敏捷","巨化","斷尾","擬態","脂肪組織","冬眠","寄生蟲","掠奪","溝通","合作","共生","踐踏"];
+let W = null, game = "hb", state = null, recorded = { hb:false, ev:false };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function readBuffer(len) {
+  const ptr = W.gress_buffer_ptr();
+  return new TextDecoder().decode(new Uint8Array(W.memory.buffer, ptr, len));
+}
+function projection() { return JSON.parse(readBuffer(W[game + "_projection"]())); }
+function cmd(kind, a=0, b=0, c=0, d=0) {
+  const rc = W[game + "_command"](kind, a, b, c, d);
+  if (rc !== 0) { $("status").textContent = "⚠️ 這個動作不合法（規則核心拒絕）"; return false; }
+  refresh(); return true;
+}
+function newGame(seed) {
+  const now = Date.now();
+  const s = seed ?? Math.floor(Math.random() * 2**31);
+  W[game + "_new"](s >>> 0, 0, now >>> 0, Math.floor(now / 2**32));
+  recorded[game] = false;
+  refresh();
+}
+function refresh() {
+  state = projection();
+  render();
+  if (state.phase === "finished" && !recorded[game]) { recorded[game] = true; enqueueRecord(); }
+}
+function render() {
+  $("tab-hb").classList.toggle("on", game === "hb");
+  $("tab-ev").classList.toggle("on", game === "ev");
+  game === "hb" ? renderHb() : renderEv();
+  $("log").innerHTML = state.log.map(l => `<div>${esc(l)}</div>`).join("");
+}
+function playerCards(extra) {
+  $("players").innerHTML = state.players.map(p => `
+    <div class="player ${state.current === p.seat && state.phase !== "finished" ? "turn" : ""}">
+      <div class="name">${esc(p.name)}${p.active === false ? "（已退出）" : ""} · ${p.score} 分</div>
+      ${extra(p)}
+    </div>`).join("");
+}
+function chips(hand) { return hand.map(c => `<span class="chip c${c}">${COLORS[c]}</span>`).join(""); }
+function sel(id, opts, val) {
+  return `<select id="${id}">${opts.map(([v,t]) => `<option value="${v}" ${v==val?"selected":""}>${t}</option>`).join("")}</select>`;
+}
+const colorOpts = COLORS.map((c,i) => [i, c]);
+
+function renderHb() {
+  const phaseZh = { turn:"回合：問牌或猜牌", post_question:"問牌後：預測蓋牌含哪色（可跳過）",
+    follow_guess:"跟猜階段", round_end:"當局結束", finished:"整場結束" }[state.phase];
+  $("status").textContent = `第 ${state.round} 局 · ${phaseZh} · 蓋牌 ${state.hidden ? state.hidden.map(c=>COLORS[c]).join("＋") : "🂠 🂠"} · 先達 7 分勝${state.must_guess ? " · 只剩你，必須猜牌" : ""}`;
+  playerCards(p => p.hand ? chips(p.hand) : `<span class="chip" style="background:#888;color:#fff">手牌 ${p.hand_count} 張</span>`);
+  const C = $("controls");
+  if (state.phase === "turn") {
+    C.innerHTML = `問/猜兩色 ${sel("c1", colorOpts, 0)} ${sel("c2", colorOpts, 3)}
+      目標 ${sel("target", [[1,"Bot 1"],[2,"Bot 2"],[3,"Bot 3"]], 1)}
+      方式 ${sel("mode", [[0,"一：各一張"],[1,"二：一色全部"],[2,"三：給一張要全部"]], 0)}
+      選色 ${sel("pick", [[0,"第一色"],[1,"第二色"]], 0)}
+      <button id="ask" ${state.must_guess?"disabled":""}>問牌</button>
+      <button id="guess">猜牌</button>`;
+    $("ask").onclick = () => cmd(1, +$("c1").value, +$("c2").value, +$("target").value, +$("mode").value * 10 + +$("pick").value);
+    $("guess").onclick = () => cmd(3, +$("c1").value, +$("c2").value);
+  } else if (state.phase === "post_question") {
+    C.innerHTML = `預測蓋牌含：` + COLORS.map((c,i) => `<button data-p="${i}">${c}</button>`).join("") + `<button data-p="9">不預測，結束回合</button>`;
+    C.querySelectorAll("[data-p]").forEach(b => b.onclick = () => cmd(2, +b.dataset.p));
+  } else if (state.phase === "follow_guess") {
+    C.innerHTML = `Bot 猜牌，你要跟猜嗎？（跟對 +1、跟錯 −1 且退出當局）
+      <button id="follow">跟猜</button><button id="nofollow">不跟</button>`;
+    $("follow").onclick = () => cmd(4, 1);
+    $("nofollow").onclick = () => cmd(4, 0);
+  } else if (state.phase === "round_end") {
+    C.innerHTML = `<button id="next">下一局</button>`;
+    $("next").onclick = () => cmd(5);
+  } else {
+    C.innerHTML = `🏆 ${esc(state.players[state.winner].name)} 獲勝！<button onclick="newGame()">再來一場</button>`;
+  }
+}
+
+function renderEv() {
+  const phaseZh = { evolution:"演化階段：創造生物／賦予性狀／跳過", feeding:"進食階段：餵食／攻擊／性狀／跳過", finished:"遊戲結束" }[state.phase];
+  $("status").textContent = `第 ${state.round} 回合 · ${phaseZh} · 中央食物 ${state.pool} · 牌庫 ${state.deck}${state.final_round ? " · 最後一回合" : ""}`;
+  playerCards(p => `
+    <div>手牌 ${p.hand_count} · 棄牌 ${p.discard}</div>
+    ${p.species.map((sp,i) => `<div class="species">🦎 生物 ${i+1} 食物 ${sp.food}/${sp.need}${sp.fat?` 脂肪 ${sp.fat}`:""}${sp.fed?" ✓吃飽":""}${sp.hibernating?" 冬眠":""}<br>${sp.traits.map(t=>`<span class="trait">${TRAITS[t]}</span>`).join("")}</div>`).join("") || "<div>尚無生物</div>"}
+    ${p.links.map(l=>`<div class="species">🔗 ${TRAITS[l.kind]}：生物 ${l.a+1} — 生物 ${l.b+1}</div>`).join("")}`);
+  const me = state.players[0];
+  const mySpecies = me.species.map((_,i) => [i, `我的生物 ${i+1}`]);
+  const allSpecies = state.players.flatMap(p => p.species.map((_,i) => [`${p.seat},${i}`, `${p.name} 生物 ${i+1}`]));
+  const C = $("controls");
+  if (state.phase === "evolution") {
+    C.innerHTML = `<div id="hand">${me.hand.map((card,i) => `
+      <span class="card">🂠 ${card.filter(t=>t!==null).map(t=>TRAITS[t]).join(" / ")}
+        <button data-create="${i}">當生物</button>
+        ${card.map((t,ch) => t===null?"":`<button data-trait="${i},${ch}">賦予${TRAITS[t]}</button>`).join("")}
+      </span>`).join("")}</div>
+      目標生物 ${sel("tsp", allSpecies.length?allSpecies:[[ "0,0","（先創造生物）"]], allSpecies[0]?.[0])}
+      夥伴（溝通/合作/共生） ${sel("partner", [[99,"無"],...mySpecies], 99)}
+      <button id="pass">跳過</button>
+      <small>寄生蟲選對手生物；互動性狀選自己生物＋夥伴</small>`;
+    C.querySelectorAll("[data-create]").forEach(b => b.onclick = () => cmd(1, +b.dataset.create));
+    C.querySelectorAll("[data-trait]").forEach(b => b.onclick = () => {
+      const [card, choice] = b.dataset.trait.split(",").map(Number);
+      const [ts, tsp] = $("tsp").value.split(",").map(Number);
+      cmd(2, card, choice, ts, tsp * 100 + (+$("partner").value));
+    });
+    $("pass").onclick = () => cmd(3);
+  } else if (state.phase === "feeding") {
+    C.innerHTML = `我的生物 ${sel("mysp", mySpecies.length?mySpecies:[[0,"（無）"]], 0)}
+      目標 ${sel("tsp", allSpecies.length?allSpecies:[["0,0","（無）"]], allSpecies[0]?.[0])}
+      <button id="feed">餵食（取中央）</button><button id="attack">肉食攻擊</button>
+      <button id="hib">冬眠</button><button id="burn">燃燒脂肪</button>
+      <button id="piracy">掠奪</button><button id="trample">踐踏</button>
+      <button id="pass">跳過</button>`;
+    const target = () => $("tsp").value.split(",").map(Number);
+    $("feed").onclick = () => cmd(4, +$("mysp").value);
+    $("attack").onclick = () => { const [ts,tsp] = target(); cmd(5, +$("mysp").value, ts, tsp); };
+    $("hib").onclick = () => cmd(6, +$("mysp").value, 0, 0, +$("mysp").value);
+    $("burn").onclick = () => cmd(6, +$("mysp").value, 1, 0, +$("mysp").value);
+    $("piracy").onclick = () => { const [ts,tsp] = target(); cmd(6, +$("mysp").value, 2, ts, tsp); };
+    $("trample").onclick = () => cmd(6, +$("mysp").value, 3, 0, +$("mysp").value);
+    $("pass").onclick = () => cmd(3);
+  } else {
+    C.innerHTML = `🏆 ${esc(state.players[state.winner].name)} 獲勝（${state.players.map(p=>p.score).join(" : ")}）<button onclick="newGame()">再來一場</button>`;
+  }
+}
+
+// ---- 平台記錄上傳佇列（同數獨範式：同源 POST、離線保留、fail-closed）----
+function queueKey() { return state.game_id + "-upload-queue"; }
+async function enqueueRecord() {
+  const now = Date.now();
+  const len = W[game + "_finish_record"](now >>> 0, Math.floor(now / 2**32));
+  if (!len) return;
+  const record = readBuffer(len);
+  const q = JSON.parse(localStorage.getItem(queueKey()) || "[]");
+  if (!q.includes(record)) q.push(record);
+  localStorage.setItem(queueKey(), JSON.stringify(q));
+  flushQueue(); loadLeaderboard();
+}
+async function flushQueue() {
+  const key = queueKey();
+  let q = JSON.parse(localStorage.getItem(key) || "[]");
+  while (q.length) {
+    try {
+      const r = await fetch("/api/v1/records", { method: "POST", headers: {"content-type":"application/json"}, body: q[0] });
+      if (r.ok || r.status === 400) { q.shift(); localStorage.setItem(key, JSON.stringify(q)); }
+      else break;
+    } catch { break; }
+  }
+  $("upload-status").textContent = q.length ? `記錄待上傳 ${q.length} 筆（平台未連線，保留佇列）` : "記錄已上傳／無待傳";
+}
+async function loadLeaderboard() {
+  try {
+    const r = await fetch(`/api/v1/games/${state.game_id}/leaderboard`);
+    if (!r.ok) throw 0;
+    const data = await r.json();
+    $("leaderboard").textContent = "排行榜：" + JSON.stringify(data).slice(0, 120);
+  } catch { $("leaderboard").textContent = "排行榜未連線（不造假資料）"; }
+}
+
+$("tab-hb").onclick = () => { game = "hb"; refresh(); };
+$("tab-ev").onclick = () => { game = "ev"; refresh(); };
+$("new-game").onclick = () => newGame();
+addEventListener("online", flushQueue);
+
+(async () => {
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("gress_wasm.wasm"), {});
+  W = instance.exports;
+  const params = new URLSearchParams(location.search);
+  const demo = params.get("demo");
+  game = demo === "ev" ? "ev" : "hb";
+  // 兩款都開局，切分頁即玩；demo 用固定 seed 實際操作幾步供截圖自看。
+  const now = Date.now();
+  for (const g of ["hb", "ev"]) W[g + "_new"](20261230, 0, now >>> 0, Math.floor(now / 2**32));
+  refresh(); flushQueue(); loadLeaderboard();
+  if (demo === "hb") { cmd(1, 0, 3, 1, 0); cmd(2, 3); }
+  if (demo === "ev") { cmd(1, 0); cmd(3); }
+  document.title += " ✓";
+})();
+</script>
+</body>
+</html>
