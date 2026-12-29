@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.285] - 2026-12-30
+
+### Added - 本草＋演化論 Rust 四層化併入 develop（rust v0.1.1）
+- `rust/` workspace：`herbalism-core`（game_id `herbalism`，單人＋3 Bot）與
+  `evolution-core`（game_id `evolution`，單人＋2 Bot）拆獨立遊戲層，
+  依賴 boardgame-core v0.2.6；GameRecord＋上傳佇列、SaveSnapshot。
+- `rust/web/` 單畫面靜態包（JS 薄殼＋WASM）供 boardgamegroup stage。
+- 原 CRA/Firebase 版保留不刪；main／master／生產未動。
+- 未做明標：Firebase/連線/Supabase、颶風引擎 GPU、官方逐卡配牌、平台 live（另一線）。
+
 ## [1.0.275] - 2026-02-07
 
 ### Phase 2 Complete (Work Orders 0317-0375)
