@@ -35,7 +35,7 @@
 <body>
 <div id="app">
   <header>
-    <h1>🌿 本草＋演化論 <small>Rust 四層化 v0.1.1</small></h1>
+    <h1>🌿 本草＋演化論 <small>Rust 四層化 v0.1.2</small></h1>
     <nav class="tabs">
       <button id="tab-hb" class="on">本草 Herbalism</button>
       <button id="tab-ev">演化論 Evolution</button>
@@ -185,7 +185,7 @@ async function enqueueRecord() {
   const q = JSON.parse(localStorage.getItem(queueKey()) || "[]");
   if (!q.includes(record)) q.push(record);
   localStorage.setItem(queueKey(), JSON.stringify(q));
-  flushQueue(); loadLeaderboard();
+  await flushQueue(); loadLeaderboard();
 }
 async function flushQueue() {
   const key = queueKey();
@@ -204,12 +204,16 @@ async function loadLeaderboard() {
     const r = await fetch(`/api/v1/games/${state.game_id}/leaderboard`);
     if (!r.ok) throw 0;
     const data = await r.json();
-    $("leaderboard").textContent = "排行榜：" + JSON.stringify(data).slice(0, 120);
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    $("leaderboard").textContent = entries.length
+      ? "排行榜：" + entries.slice(0, 5).map(e =>
+          `${e.rank}. ${e.display_name || e.player_id} 最佳 ${e.best_score} 分（${e.games} 場・${e.wins} 勝）`).join("　")
+      : "排行榜：尚無記錄";
   } catch { $("leaderboard").textContent = "排行榜未連線（不造假資料）"; }
 }
 
-$("tab-hb").onclick = () => { game = "hb"; refresh(); };
-$("tab-ev").onclick = () => { game = "ev"; refresh(); };
+$("tab-hb").onclick = () => { game = "hb"; refresh(); loadLeaderboard(); };
+$("tab-ev").onclick = () => { game = "ev"; refresh(); loadLeaderboard(); };
 $("new-game").onclick = () => newGame();
 addEventListener("online", flushQueue);
 
@@ -222,7 +226,7 @@ addEventListener("online", flushQueue);
   // 兩款都開局，切分頁即玩；demo 用固定 seed 實際操作幾步供截圖自看。
   const now = Date.now();
   for (const g of ["hb", "ev"]) W[g + "_new"](20261230, 0, now >>> 0, Math.floor(now / 2**32));
-  refresh(); flushQueue(); loadLeaderboard();
+  refresh(); flushQueue().then(loadLeaderboard);
   if (demo === "hb") { cmd(1, 0, 3, 1, 0); cmd(2, 3); }
   if (demo === "ev") { cmd(1, 0); cmd(3); }
   document.title += " ✓";
