@@ -12,14 +12,14 @@ dependencies = [
 
 [[package]]
 name = "evolution-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "boardgame-core",
 ]
 
 [[package]]
 name = "gress-wasm"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "evolution-core",
  "herbalism-core",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "herbalism-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "boardgame-core",
 ]
