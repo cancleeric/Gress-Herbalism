@@ -1,4 +1,4 @@
-# rust/ — 本草＋演化論 Rust 四層化（v0.1.2，repo v1.0.286）
+# rust/ — 本草＋演化論 Rust 四層化（v0.1.3，repo v1.0.287）
 
 Rust 翻寫 workspace，已併入原 repo `cancleeric/Gress-Herbalism` 的 `develop`
 （Wang 放行；原 CRA/Firebase 版保留不刪，main／master／生產未動）。
