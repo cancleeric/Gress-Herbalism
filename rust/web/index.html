@@ -35,7 +35,7 @@
 <body>
 <div id="app">
   <header>
-    <h1>🌿 本草＋演化論 <small>Rust 四層化 v0.1.2</small></h1>
+    <h1>🌿 本草＋演化論 <small>Rust 四層化 v0.1.3</small></h1>
     <nav class="tabs">
       <button id="tab-hb" class="on">本草 Herbalism</button>
       <button id="tab-ev">演化論 Evolution</button>
@@ -48,7 +48,8 @@
   <section id="log"></section>
   <footer id="meta"><span id="upload-status"></span><span id="leaderboard"></span></footer>
 </div>
-<script>
+<script type="module">
+import { createPlatformPort } from './platform-port.mjs';
 const COLORS = ["紅","黃","綠","藍"];
 const TRAITS = ["肉食","腐食","銳目","偽裝","穴居","毒液","水生","敏捷","巨化","斷尾","擬態","脂肪組織","冬眠","寄生蟲","掠奪","溝通","合作","共生","踐踏"];
 let W = null, game = "hb", state = null, recorded = { hb:false, ev:false };
@@ -123,7 +124,7 @@ function renderHb() {
     C.innerHTML = `<button id="next">下一局</button>`;
     $("next").onclick = () => cmd(5);
   } else {
-    C.innerHTML = `🏆 ${esc(state.players[state.winner].name)} 獲勝！<button onclick="newGame()">再來一場</button>`;
+    C.innerHTML = `🏆 ${esc(state.players[state.winner].name)} 獲勝！<button id="again">再來一場</button>`; $("again").onclick = () => newGame();
   }
 }
 
@@ -171,51 +172,56 @@ function renderEv() {
     $("trample").onclick = () => cmd(6, +$("mysp").value, 3, 0, +$("mysp").value);
     $("pass").onclick = () => cmd(3);
   } else {
-    C.innerHTML = `🏆 ${esc(state.players[state.winner].name)} 獲勝（${state.players.map(p=>p.score).join(" : ")}）<button onclick="newGame()">再來一場</button>`;
+    C.innerHTML = `🏆 ${esc(state.players[state.winner].name)} 獲勝（${state.players.map(p=>p.score).join(" : ")}）<button id="again">再來一場</button>`; $("again").onclick = () => newGame();
   }
 }
 
-// ---- 平台記錄上傳佇列（同數獨範式：同源 POST、離線保留、fail-closed）----
-function queueKey() { return state.game_id + "-upload-queue"; }
+// ---- 平台記錄上傳：共用 PlatformPort（本草／演化論各一份 port）----
+const ports = {
+  herbalism: createPlatformPort({ gameId: "herbalism", onChange: renderUpload }),
+  evolution: createPlatformPort({ gameId: "evolution", onChange: renderUpload }),
+};
+const port = () => ports[state.game_id];
+function renderUpload() {
+  if (!state) return;
+  const pending = port().recordStatus(null).pending;
+  $("upload-status").textContent = pending ? `記錄待上傳 ${pending} 筆（平台未連線，保留佇列）` : "記錄已上傳／無待傳";
+}
+function migrateLegacyQueues() {
+  for (const [gameId, p] of Object.entries(ports)) {
+    const key = gameId + "-upload-queue";
+    let old = []; try { const raw = JSON.parse(localStorage.getItem(key) || "[]"); if (Array.isArray(raw)) old = raw; } catch {}
+    if (!old.length) continue;
+    try { localStorage.removeItem(key); } catch {}
+    for (const payload of old) {
+      let id = null; try { id = JSON.parse(payload)?.session_id; } catch {}
+      if (id) p.enqueueRecord({ id, payload });
+    }
+  }
+}
 async function enqueueRecord() {
   const now = Date.now();
   const len = W[game + "_finish_record"](now >>> 0, Math.floor(now / 2**32));
   if (!len) return;
   const record = readBuffer(len);
-  const q = JSON.parse(localStorage.getItem(queueKey()) || "[]");
-  if (!q.includes(record)) q.push(record);
-  localStorage.setItem(queueKey(), JSON.stringify(q));
-  await flushQueue(); loadLeaderboard();
-}
-async function flushQueue() {
-  const key = queueKey();
-  let q = JSON.parse(localStorage.getItem(key) || "[]");
-  while (q.length) {
-    try {
-      const r = await fetch("/api/v1/records", { method: "POST", headers: {"content-type":"application/json"}, body: q[0] });
-      if (r.ok || r.status === 400) { q.shift(); localStorage.setItem(key, JSON.stringify(q)); }
-      else break;
-    } catch { break; }
-  }
-  $("upload-status").textContent = q.length ? `記錄待上傳 ${q.length} 筆（平台未連線，保留佇列）` : "記錄已上傳／無待傳";
+  let id = null; try { id = JSON.parse(record)?.session_id; } catch {}
+  if (id) port().enqueueRecord({ id, payload: record });
+  await port().flushRecords(true); loadLeaderboard();
 }
 async function loadLeaderboard() {
   try {
-    const r = await fetch(`/api/v1/games/${state.game_id}/leaderboard`);
-    if (!r.ok) throw 0;
-    const data = await r.json();
-    const entries = Array.isArray(data.entries) ? data.entries : [];
-    $("leaderboard").textContent = entries.length
-      ? "排行榜：" + entries.slice(0, 5).map(e =>
-          `${e.rank}. ${e.display_name || e.player_id} 最佳 ${e.best_score} 分（${e.games} 場・${e.wins} 勝）`).join("　")
+    const rows = await port().fetchLeaderboard();
+    $("leaderboard").textContent = rows.length
+      ? "排行榜：" + rows.slice(0, 5).map(e =>
+          `${e.rank}. ${e.name} 最佳 ${e.best} 分（${e.games} 場・${e.wins} 勝）`).join("　")
       : "排行榜：尚無記錄";
   } catch { $("leaderboard").textContent = "排行榜未連線（不造假資料）"; }
 }
+for (const p of Object.values(ports)) p.attach();
 
 $("tab-hb").onclick = () => { game = "hb"; refresh(); loadLeaderboard(); };
 $("tab-ev").onclick = () => { game = "ev"; refresh(); loadLeaderboard(); };
 $("new-game").onclick = () => newGame();
-addEventListener("online", flushQueue);
 
 (async () => {
   const { instance } = await WebAssembly.instantiateStreaming(fetch("gress_wasm.wasm"), {});
@@ -226,7 +232,7 @@ addEventListener("online", flushQueue);
   // 兩款都開局，切分頁即玩；demo 用固定 seed 實際操作幾步供截圖自看。
   const now = Date.now();
   for (const g of ["hb", "ev"]) W[g + "_new"](20261230, 0, now >>> 0, Math.floor(now / 2**32));
-  refresh(); flushQueue().then(loadLeaderboard);
+  migrateLegacyQueues(); refresh(); Promise.all(Object.values(ports).map(p => p.flushRecords(true))).then(loadLeaderboard); renderUpload();
   if (demo === "hb") { cmd(1, 0, 3, 1, 0); cmd(2, 3); }
   if (demo === "ev") { cmd(1, 0); cmd(3); }
   document.title += " ✓";
