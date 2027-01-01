@@ -1,4 +1,4 @@
-# rust/ — 本草＋演化論 Rust 四層化（v0.1.4，repo v1.0.287）
+# rust/ — 本草＋演化論 Rust 四層化（v0.1.5，repo v1.0.287）
 
 Rust 翻寫 workspace，已併入原 repo `cancleeric/Gress-Herbalism` 的 `develop`
 （Wang 放行；原 CRA/Firebase 版保留不刪，main／master／生產未動）。
@@ -17,7 +17,7 @@ Rust 翻寫 workspace，已併入原 repo `cancleeric/Gress-Herbalism` 的 `deve
   寄生蟲、掠奪、踐踏、溝通/合作連鎖、共生）、最後一回合計分
   （生物+2、性狀+1、加成額外分、平手比棄牌）；單人＋2 Bot。
   84 張官方逐卡配對未驗證，staging 確定性組牌，不宣稱官方配牌。
-- 兩 core 依賴 boardgame-core v0.2.6（rev `9bc126a` 現行 develop）：
+- 兩 core 依賴 boardgame-core v0.2.83 現行版（rev `df9d557`，boardgamegroup #131 切片）：
   `Rng`、`Deck/Die`、`GameSession/GameRecord`（終局 validate）、
   `SaveSnapshot`。
 - `crates/gress-wasm`：WASM 薄殼，JS 只送命令、讀 JSON 投影。

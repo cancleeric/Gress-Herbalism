@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/herbalism-core", "crates/evolution-core", "crates/gress-wasm"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.5"
 edition = "2021"
 
 [profile.release]
